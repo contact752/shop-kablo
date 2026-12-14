@@ -1,202 +1,232 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Kablo</title>
   <style>
-    body {
-      background-color: #000;
-      color: #fff;
-      font-family: Arial, sans-serif;
-      margin: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-start;
-      min-height: 100vh;
-      text-align: center;
+    /* One still, lit line, edge to edge. The film above it, black water below it, and the words just under it. */
+    :root {
+      --line: 70vh;
+      --dim: rgba(255, 255, 255, .62);
+      --faint: rgba(255, 255, 255, .44);
     }
 
-    a.logo-link {
-      text-decoration: none;
-      display: block;
-    }
+    * { box-sizing: border-box; }
 
-    .logo {
-      display: block;
-      height: auto;
-      width: 100px;
-      margin-top: 40px;
-      cursor: pointer;
-    }
-
-    .video-container {
-      position: relative;
-      width: 90%;
-      max-width: 900px;
-      aspect-ratio: 16 / 9;
-      margin: 40px 0;
-    }
-
-    iframe {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
+    html, body {
       height: 100%;
-      border: none;
+      margin: 0;
+      background: #000;
+      color: #fff;
+      overflow: hidden;
+      font: 300 15px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
 
-    .counter-container {
-      margin-bottom: 30px;
-      font-size: 0.875rem;
-      padding: 0 15px;
+    a { color: inherit; text-decoration: none; }
+    a:hover { color: #fff; }
+    p { margin: 0; }
+    button { appearance: none; background: none; border: 0; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+    :focus-visible { outline: 1px solid #fff; outline-offset: 4px; }
+
+    /* The film. The iframe never takes the pointer, so YouTube's own controls stay hidden. */
+    .film { position: fixed; inset: 0 0 auto; height: calc(var(--line) + 60px); background: #000; overflow: hidden; }
+    .film iframe {
+      position: absolute; left: 50%; top: var(--film-top, 0);
+      width: var(--film-w, 100vw); height: var(--film-h, 56.25vw);
+      transform: translateX(-50%);
+      border: 0; display: block; pointer-events: none;
+    }
+    .film.tap iframe { pointer-events: auto; } /* only when the phone won't autoplay: lets a tap reach YouTube's play button */
+    .curtain { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .9s ease; pointer-events: none; }
+    .curtain.on { opacity: 1; }
+    .film.tap .curtain { opacity: 0; }
+
+    .shade {
+      position: fixed; inset: 0 0 auto; height: 140px; pointer-events: none;
+      background: linear-gradient(rgba(0, 0, 0, .5), transparent);
     }
 
-    .number-wrapper {
-      display: inline-block;
-      position: relative;
-    }
+    .logo { position: fixed; left: 50%; top: max(30px, env(safe-area-inset-top, 0px)); transform: translateX(-50%); display: block; }
+    .logo img { display: block; width: 100px; height: auto; }
 
-    .underline {
-      position: absolute;
-      bottom: -5px;
-      left: 0;
-      height: 1px;
-      width: 100%;
-      background: linear-gradient(90deg, rgba(255,255,255,0.2), rgba(255,255,255,0.75));
-      transform: scaleX(0);
-      transform-origin: left center;
-      animation: lineGrow 4s ease-in-out infinite;
+    .sound {
+      position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); top: calc(var(--line) - 50px);
+      width: 34px; height: 34px; display: grid; place-items: center; opacity: .8; transition: opacity .3s;
     }
+    .sound:hover { opacity: 1; }
+    .sound svg { width: 18px; height: 18px; fill: #fff; }
+    .sound .wave { opacity: 0; transition: opacity .2s; }
+    .sound[aria-pressed="true"] .wave { opacity: 1; }
 
-    @keyframes lineGrow {
-      from { transform: scaleX(0); opacity: 0.2; }
-      90%  { transform: scaleX(1); opacity: 0.75; }
-      to   { transform: scaleX(1); opacity: 0.2; }
+    /* The water covers the film from the line down. Its top edge is the line. */
+    .water {
+      position: fixed; left: 0; right: 0; top: var(--line); bottom: 0;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      padding: clamp(22px, 3.2vh, 34px) max(20px, env(safe-area-inset-left, 0px)) 0;
+      text-align: center;
+      background: linear-gradient(rgba(255, 255, 255, .05), transparent 110px) #000;
     }
-
-    .contact {
-      font-size: 0.875rem;
-      margin-bottom: 60px;
-      padding: 0 15px;
+    .water::before {
+      content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+      background: rgba(255, 255, 255, .62);
+      box-shadow: 0 0 6px rgba(255, 255, 255, .12);
     }
+    .saved { font-size: clamp(15px, 1.3vw, 19px); color: var(--dim); }
+    .contact { font-size: clamp(13px, 1vw, 15px); color: var(--faint); }
+    .contact a { color: var(--dim); }
 
-    /* speaker icon */
-    .sound-toggle {
-      position: absolute;
-      bottom: 14px;
-      left: 14px; /* moved from right to left */
-      cursor: pointer;
-      transition: opacity 0.3s ease;
-      opacity: 0.85;
-    }
+    /* The count's digits roll when they change. Screen readers get the number as plain text instead. */
+    .num { color: #fff; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .num .ch { display: inline-block; position: relative; overflow: hidden; vertical-align: bottom; }
+    .num i { display: block; font-style: normal; }
+    .num i.out { position: absolute; inset: 0; animation: roll-out .55s cubic-bezier(.3, .7, .2, 1) forwards; }
+    .num i.in { animation: roll-in .55s cubic-bezier(.3, .7, .2, 1); }
+    @keyframes roll-out { to { transform: translateY(-100%); opacity: 0; } }
+    @keyframes roll-in { from { transform: translateY(100%); opacity: 0; } }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-    .sound-toggle:hover {
-      opacity: 1;
-    }
-
-    .sound-toggle svg {
-      width: 17px;
-      height: 17px;
-      fill: #fff;
-    }
-
-    @media (max-width: 1024px) {
-      .logo { width: 110px; }
-    }
-
-    @media (max-width: 600px) {
-      .logo { width: 85px; }
-      .counter-container, .contact { font-size: 0.8rem; padding: 0 20px; }
+    @media (prefers-reduced-motion: reduce) {
+      .num i.out { display: none; }
+      .num i.in { animation: none; }
+      .curtain { transition: none; }
     }
   </style>
 </head>
 <body>
-  <a href="/" class="logo-link">
-    <img src="logo.svg" alt="Kablo Logo" class="logo" />
-  </a>
-
-  <div class="video-container">
-    <iframe
-      id="kabloVideo"
-      src="https://www.youtube.com/embed/-1fuLRMWKOY?autoplay=1&mute=1&loop=1&playlist=-1fuLRMWKOY&controls=0&modestbranding=1&showinfo=0&rel=0&start=0&end=25&enablejsapi=1"
-      allow="autoplay; encrypted-media"
-      allowfullscreen>
-    </iframe>
-
-    <!-- Speaker icon -->
-    <div class="sound-toggle" onclick="toggleMute()">
-      <svg id="soundIcon" viewBox="0 0 24 24" aria-hidden="true">
-        <!-- Muted icon -->
-        <path d="M5 9v6h4l5 5V4l-5 5H5z"></path>
-      </svg>
-    </div>
+  <div class="film" id="film">
+    <div id="player"></div>
+    <div class="curtain on"></div>
   </div>
+  <div class="shade"></div>
 
-  <div class="counter-container">
-    Over 
-    <span class="number-wrapper">
-      <span id="counter">312,440,000</span>
-      <div class="underline"></div>
-    </span>
-    plastic bottles saved from landfills.
-  </div>
+  <a class="logo" href="/"><img src="logo.svg" alt="Kablo"></a>
+  <button class="sound" id="sound" aria-label="Sound" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 9v6h4l5 5V4l-5 5H5z"/>
+      <path class="wave" d="M16.5 12c0-1.8-1-3.3-2.5-4.1v8.2c1.5-.8 2.5-2.3 2.5-4.1z"/>
+      <path class="wave" d="M14 3.2v2.1c2.9.9 5 3.5 5 6.7s-2.1 5.8-5 6.7v2.1c4-.9 7-4.5 7-8.8s-3-7.9-7-8.8z"/>
+    </svg>
+  </button>
 
-  <div class="contact">
-    Interested in wholesale? Email
-    <a href="mailto:contact@shopkablo.com" style="color:#fff;text-decoration:none;">contact@shopkablo.com</a>
+  <div class="water">
+    <p class="saved">Over <span class="num" id="n" aria-hidden="true"></span><span class="sr" id="spoken"></span> plastic bottles saved from landfills.</p>
+    <p class="contact">Interested in wholesale? Email <a href="mailto:contact@shopkablo.com">contact@shopkablo.com</a></p>
   </div>
 
   <script>
-    // --- Continuous Counter Logic ---
-    const baseCount = 312440000;
-    const startDate = new Date('2024-01-01T00:00:00Z');
-    const ratePerSecond = 0.25;
-    const counterElement = document.getElementById("counter");
+    /* --- The count: the same formula as before, one more bottle every four seconds since 2024. --- */
+    const BASE = 312440000;
+    const START = Date.parse('2024-01-01T00:00:00Z');
+    const TICK = 4000;
+    const digits = document.getElementById('n');
+    const spoken = document.getElementById('spoken');
+    const cells = [];
+    let drawn = false;
 
-    function updateCounter() {
-      const now = new Date();
-      const secondsSinceStart = Math.floor((now - startDate) / 1000);
-      const totalCount = baseCount + secondsSinceStart * ratePerSecond;
-      counterElement.textContent = Math.floor(totalCount).toLocaleString();
-    }
-    updateCounter();
-    setInterval(updateCounter, 1000);
-
-    // --- YouTube player mute/unmute logic ---
-    let player;
-    function onYouTubeIframeAPIReady() {
-      player = new YT.Player('kabloVideo', {
-        events: { 'onReady': event => event.target.mute() }
+    function showCount() {
+      const text = (BASE + Math.floor((Date.now() - START) / TICK)).toLocaleString('en-US');
+      spoken.textContent = text;
+      [...text].forEach((ch, i) => {
+        if (!cells[i]) {
+          cells[i] = digits.appendChild(document.createElement('span'));
+          cells[i].className = 'ch';
+          cells[i].append(document.createElement('i'));
+        }
+        const cell = cells[i];
+        if (cell.dataset.v === ch) return;
+        cell.dataset.v = ch;
+        const old = cell.lastElementChild;
+        if (!drawn) { old.textContent = ch; return; }
+        const next = document.createElement('i');
+        next.textContent = ch;
+        next.className = 'in';
+        old.className = 'out';
+        cell.append(next);
+        setTimeout(() => old.remove(), 600);
       });
+      drawn = true;
     }
 
-    function toggleMute() {
-      if (!player) return;
-      const icon = document.getElementById('soundIcon');
-      if (player.isMuted()) {
-        player.unMute();
-        icon.innerHTML = `
-          <path d="M5 9v6h4l5 5V4l-5 5H5z"></path>
-          <path d="M16 12c0-1.5-.75-3-2-4v8c1.25-1 2-2.5 2-4z"></path>
-        `;
-      } else {
-        player.mute();
-        icon.innerHTML = `
-          <path d="M5 9v6h4l5 5V4l-5 5H5z"></path>
-        `;
+    // Shows the count now, then rolls it a hair after each bottle.
+    function everyBottle() {
+      showCount();
+      setTimeout(everyBottle, TICK - (Date.now() - START) % TICK + 20);
+    }
+    everyBottle();
+
+    /* --- The film plays muted on its own, as it does now. YouTube lays its title and logo over the first
+       seconds of playback, so a black cover hides them, and the cut at the end of each loop. --- */
+    const VIDEO = '-1fuLRMWKOY';
+    const END = 25;          // loops the first 25 seconds, as the current site does
+    const COVER_MS = 3200;   // how long YouTube's title stays up after playback starts
+    const film = document.getElementById('film');
+    const curtain = film.querySelector('.curtain');
+    let player, readyAt = 0, playing = false, coverUntil = Infinity;
+
+    window.onYouTubeIframeAPIReady = () => {
+      player = new YT.Player('player', {
+        videoId: VIDEO,
+        playerVars: {
+          autoplay: 1, mute: 1, loop: 1, playlist: VIDEO, end: END, controls: 0, disablekb: 1, fs: 0,
+          iv_load_policy: 3, modestbranding: 1, playsinline: 1, rel: 0, origin: location.origin,
+        },
+        events: {
+          onReady: e => { readyAt = performance.now(); e.target.mute(); e.target.playVideo(); },
+          onStateChange: e => {
+            if (e.data !== YT.PlayerState.PLAYING) return;
+            coverUntil = performance.now() + COVER_MS;
+            playing = true;
+            film.classList.remove('tap');
+          },
+        },
+      });
+    };
+    const api = document.createElement('script');
+    api.src = 'https://www.youtube.com/iframe_api';
+    document.head.append(api);
+
+    setInterval(() => {
+      if (!player?.getCurrentTime) return;
+      // Some phones won't start video on their own, an iPhone in Low Power Mode for one.
+      // After a few seconds, show YouTube's play button and let a tap through to it.
+      if (!playing) {
+        if (readyAt && performance.now() - readyAt > 4000) film.classList.add('tap');
+        return;
       }
+      const stalled = player.getPlayerState() === YT.PlayerState.BUFFERING;
+      curtain.classList.toggle('on', player.getCurrentTime() > END - .9 || performance.now() < coverUntil || stalled);
+    }, 200);
+
+    const sound = document.getElementById('sound');
+    sound.addEventListener('click', () => {
+      const on = sound.getAttribute('aria-pressed') !== 'true';
+      sound.setAttribute('aria-pressed', on);
+      if (!player?.unMute) return;
+      if (on) { player.unMute(); player.setVolume(100); } else player.mute();
+    });
+
+    /* --- Puts the line at 70% of the screen (63% on a phone), scales the film to fill the space above it,
+       and stands the bottle in the film on the line. --- */
+    const TOP_OF_BOTTLE = .146, BASE_OF_BOTTLE = .929; // where the bottle sits in the film, as a share of its height
+
+    function fit() {
+      const W = innerWidth, H = innerHeight;
+      const line = Math.round(H * (W > H ? .7 : .63));
+      const height = Math.max(W * 9 / 16, line + 60);
+      const standing = line - BASE_OF_BOTTLE * height;
+      const capInView = 16 - TOP_OF_BOTTLE * height;
+      const top = Math.min(0, Math.max(line + 8 - height, capInView, standing));
+      const root = document.documentElement.style;
+      root.setProperty('--line', line + 'px');
+      root.setProperty('--film-w', height * 16 / 9 + 'px');
+      root.setProperty('--film-h', height + 'px');
+      root.setProperty('--film-top', top + 'px');
     }
 
-    // Load YouTube IFrame Player API
-    (function() {
-      const tag = document.createElement('script');
-      tag.src = "https://www.youtube.com/iframe_api";
-      const firstScriptTag = document.getElementsByTagName('script')[0];
-      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
-    })();
+    fit();
+    addEventListener('resize', fit);
   </script>
 </body>
 </html>
