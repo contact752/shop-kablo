@@ -156,28 +156,47 @@
     }
     everyBottle();
 
-    /* --- The film plays muted on its own, as it does now. YouTube lays its title and logo over the first
-       seconds of playback, so a black cover hides them, and the cut at the end of each loop. --- */
+    /* --- The film plays muted on its own, all the way through, then again. Whenever it starts or jumps back to
+       the beginning, YouTube lays its title and play buttons over it for about four seconds, so a black cover
+       hides them. The jump back comes just after the end card has faded to black, so the cover reads as a
+       pause between showings. --- */
     const VIDEO = '-1fuLRMWKOY';
-    const END = 25;          // loops the first 25 seconds, as the current site does
-    const COVER_MS = 3200;   // how long YouTube's title stays up after playback starts
+    const LOOP_AT = 42.5;    // seconds in; the film is black from here to its end at 44.5
+    const COVER_MS = 4000;   // YouTube's title and buttons are gone about 3.9s after a start or a jump
     const film = document.getElementById('film');
     const curtain = film.querySelector('.curtain');
-    let player, readyAt = 0, playing = false, coverUntil = Infinity;
+    let player, readyAt = 0, playing = false, restarting = false, jumping = false, coverUntil = Infinity;
+
+    // Puts the cover up at once, with no fade. Only done while the film is already black, so it can't be seen.
+    function coverNow() {
+      curtain.style.transition = 'none';
+      curtain.classList.add('on');
+      curtain.offsetWidth;
+      curtain.style.transition = '';
+    }
 
     window.onYouTubeIframeAPIReady = () => {
       player = new YT.Player('player', {
         videoId: VIDEO,
         playerVars: {
-          autoplay: 1, mute: 1, loop: 1, playlist: VIDEO, end: END, controls: 0, disablekb: 1, fs: 0,
+          autoplay: 1, mute: 1, loop: 1, playlist: VIDEO, controls: 0, disablekb: 1, fs: 0,
           iv_load_policy: 3, modestbranding: 1, playsinline: 1, rel: 0, origin: location.origin,
         },
         events: {
           onReady: e => { readyAt = performance.now(); e.target.mute(); e.target.playVideo(); },
           onStateChange: e => {
+            // If the jump back was missed (a tab left in the background), YouTube reloads the film and plays it
+            // again itself, and puts its title and buttons up again. Cover from the moment it ends or reloads.
+            if (playing && (e.data === YT.PlayerState.ENDED || e.data === YT.PlayerState.UNSTARTED)) {
+              restarting = true;
+              coverNow();
+              coverUntil = Infinity;
+              return;
+            }
             if (e.data !== YT.PlayerState.PLAYING) return;
-            coverUntil = performance.now() + COVER_MS;
+            if (!playing || restarting) coverUntil = performance.now() + COVER_MS;
             playing = true;
+            restarting = false;
             film.classList.remove('tap');
           },
         },
@@ -195,9 +214,17 @@
         if (readyAt && performance.now() - readyAt > 4000) film.classList.add('tap');
         return;
       }
-      const stalled = player.getPlayerState() === YT.PlayerState.BUFFERING;
-      curtain.classList.toggle('on', player.getCurrentTime() > END - .9 || performance.now() < coverUntil || stalled);
-    }, 200);
+      const t = player.getCurrentTime();
+      if (t >= LOOP_AT && !jumping) {
+        jumping = true;
+        coverNow();
+        coverUntil = performance.now() + COVER_MS;
+        setTimeout(() => player.seekTo(0, true), 50);
+      } else if (t < LOOP_AT - 1) {
+        jumping = false;
+      }
+      curtain.classList.toggle('on', performance.now() < coverUntil);
+    }, 100);
 
     const sound = document.getElementById('sound');
     sound.addEventListener('click', () => {
