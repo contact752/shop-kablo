@@ -74,13 +74,24 @@
       background: linear-gradient(rgba(255, 255, 255, .05), transparent 110px) #000;
     }
     .water::before {
-      content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+      content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; z-index: 2;
       background: rgba(255, 255, 255, .62);
       box-shadow: 0 0 6px rgba(255, 255, 255, .12);
     }
     .saved { font-size: clamp(15px, 1.3vw, 19px); color: var(--dim); text-wrap: balance; }
     .contact { font-size: clamp(13px, 1vw, 15px); color: var(--faint); text-wrap: balance; }
     .contact a { color: var(--dim); }
+    .water p { position: relative; z-index: 1; }
+
+    /* The film's light falls through the line into the water: the strip of film just above the line,
+       stretched down to the bottom of the screen, blurred, and faded out slowly with a long, soft tail. */
+    .spill {
+      --fade: linear-gradient(#000, rgba(0, 0, 0, .82) 12%, rgba(0, 0, 0, .64) 24%, rgba(0, 0, 0, .47) 36%, rgba(0, 0, 0, .33) 48%,
+        rgba(0, 0, 0, .21) 60%, rgba(0, 0, 0, .12) 72%, rgba(0, 0, 0, .05) 84%, rgba(0, 0, 0, .015) 93%, transparent);
+      position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none;
+      opacity: .54; filter: blur(2.5vw);
+      -webkit-mask: var(--fade); mask: var(--fade);
+    }
 
     /* The count's digits roll when they change. Screen readers get the number as plain text instead. */
     .num { color: #fff; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -118,6 +129,7 @@
   </button>
 
   <div class="water">
+    <canvas class="spill" id="spill" width="64" height="1" aria-hidden="true"></canvas>
     <p class="saved">Over <span class="num" id="n" aria-hidden="true"></span><span class="sr" id="spoken"></span> plastic bottles saved from landfills.</p>
     <p class="contact">Interested in wholesale? Email <a href="mailto:contact@shopkablo.com">contact@shopkablo.com</a></p>
   </div>
@@ -187,6 +199,27 @@
       video.muted = !on;
       if (on) start();
     });
+
+    /* --- The film's light falls into the water. On every frame of the film, the strip just above the line is copied,
+       64 columns wide, into the canvas under the line, which the page stretches to the bottom of the screen and blurs. --- */
+    const spill = document.getElementById('spill');
+    const spillCtx = spill.getContext('2d');
+
+    function pour() {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (vw) {
+        // Where the line crosses the film, and which part of the film's width is on screen.
+        const film = video.getBoundingClientRect();
+        const at = (spill.getBoundingClientRect().top - film.top) / film.height;
+        const left = Math.max(0, -film.left / film.width), right = Math.min(1, (innerWidth - film.left) / film.width);
+        spillCtx.drawImage(video, vw * left, vh * Math.max(0, at - .07), vw * (right - left), vh * .07, 0, 0, 64, 1);
+      }
+      nextFrame();
+    }
+    const nextFrame = video.requestVideoFrameCallback
+      ? () => video.requestVideoFrameCallback(pour)
+      : () => requestAnimationFrame(pour);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) nextFrame();
 
     /* --- Puts the line at 70% of the screen (63% on a phone), scales the film to fill the space above it,
        and stands the bottle in the film on the line. --- */
