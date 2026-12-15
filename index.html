@@ -200,26 +200,65 @@
       if (on) start();
     });
 
-    /* --- The film's light falls into the water. On every frame of the film, the strip just above the line is copied,
-       64 columns wide, into the canvas under the line, which the page stretches to the bottom of the screen and blurs. --- */
+    /* --- The film's light falls into the water. On every new frame of the film, the strip just above the line is read,
+       64 columns wide. The light in the water glides toward it like a spring that settles without bouncing, so it blends
+       from one shot into the next over two or three seconds. The page stretches the canvas to the bottom and blurs it. --- */
     const spill = document.getElementById('spill');
     const spillCtx = spill.getContext('2d');
+    const light = spillCtx.createImageData(64, 1);
+    const reading = document.createElement('canvas');
+    reading.width = 64;
+    reading.height = 1;
+    const readingCtx = reading.getContext('2d');
+    const target = new Float32Array(64 * 3); // the film's light right now
+    const shown = new Float32Array(64 * 3);  // the light in the water, catching up
+    const speed = new Float32Array(64 * 3);
+    let hasReading = false, started = false, last = 0;
 
-    function pour() {
+    // Reads the strip of film just above the line: where the line crosses the film, across the part of its width on screen.
+    function read() {
       const vw = video.videoWidth, vh = video.videoHeight;
-      if (vw) {
-        // Where the line crosses the film, and which part of the film's width is on screen.
-        const film = video.getBoundingClientRect();
-        const at = (spill.getBoundingClientRect().top - film.top) / film.height;
-        const left = Math.max(0, -film.left / film.width), right = Math.min(1, (innerWidth - film.left) / film.width);
-        spillCtx.drawImage(video, vw * left, vh * Math.max(0, at - .07), vw * (right - left), vh * .07, 0, 0, 64, 1);
-      }
-      nextFrame();
+      if (!vw) return;
+      const film = video.getBoundingClientRect();
+      const at = (spill.getBoundingClientRect().top - film.top) / film.height;
+      const left = Math.max(0, -film.left / film.width), right = Math.min(1, (innerWidth - film.left) / film.width);
+      readingCtx.drawImage(video, vw * left, vh * Math.max(0, at - .07), vw * (right - left), vh * .07, 0, 0, 64, 1);
+      const px = readingCtx.getImageData(0, 0, 64, 1).data;
+      for (let c = 0; c < 64; c++) for (let ch = 0; ch < 3; ch++) target[c * 3 + ch] = px[c * 4 + ch];
+      hasReading = true;
     }
-    const nextFrame = video.requestVideoFrameCallback
-      ? () => video.requestVideoFrameCallback(pour)
-      : () => requestAnimationFrame(pour);
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) nextFrame();
+
+    // Moves the light toward the reading: a critically damped spring (as in Unity's SmoothDamp), smooth time one second.
+    function glide(now) {
+      const dt = Math.min(.1, (now - last) / 1000);
+      last = now;
+      if (!video.requestVideoFrameCallback) read();
+      if (hasReading) {
+        const omega = 2, x = omega * dt, k = 1 / (1 + x + .48 * x * x + .235 * x * x * x);
+        for (let i = 0; i < 64 * 3; i++) {
+          if (!started) { shown[i] = target[i]; continue; }
+          const change = shown[i] - target[i], temp = (speed[i] + omega * change) * dt;
+          speed[i] = (speed[i] - omega * temp) * k;
+          shown[i] = target[i] + (change + temp) * k;
+        }
+        started = true;
+        for (let c = 0; c < 64; c++) {
+          light.data[c * 4] = shown[c * 3];
+          light.data[c * 4 + 1] = shown[c * 3 + 1];
+          light.data[c * 4 + 2] = shown[c * 3 + 2];
+          light.data[c * 4 + 3] = 255;
+        }
+        spillCtx.putImageData(light, 0, 0);
+      }
+      requestAnimationFrame(glide);
+    }
+
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (video.requestVideoFrameCallback) {
+        video.requestVideoFrameCallback(function onFrame() { read(); video.requestVideoFrameCallback(onFrame); });
+      }
+      requestAnimationFrame(now => { last = now; glide(now); });
+    }
 
     /* --- Puts the line at 70% of the screen (63% on a phone), scales the film to fill the space above it,
        and stands the bottle in the film on the line. --- */
