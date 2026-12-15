@@ -30,18 +30,23 @@
     button { appearance: none; background: none; border: 0; color: inherit; font: inherit; padding: 0; cursor: pointer; }
     :focus-visible { outline: 1px solid #fff; outline-offset: 4px; }
 
-    /* The film. The iframe never takes the pointer, so YouTube's own controls stay hidden. */
+    /* The film, played from a file on this site. */
     .film { position: fixed; inset: 0 0 auto; height: calc(var(--line) + 60px); background: #000; overflow: hidden; }
-    .film iframe {
+    .film video {
       position: absolute; left: 50%; top: var(--film-top, 0);
       width: var(--film-w, 100vw); height: var(--film-h, 56.25vw);
       transform: translateX(-50%);
-      border: 0; display: block; pointer-events: none;
+      display: block; object-fit: cover; pointer-events: none;
     }
-    .film.tap iframe { pointer-events: auto; } /* only when the phone won't autoplay: lets a tap reach YouTube's play button */
-    .curtain { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .9s ease; pointer-events: none; }
-    .curtain.on { opacity: 1; }
-    .film.tap .curtain { opacity: 0; }
+
+    /* Only shown when a phone won't start the film on its own. */
+    .play {
+      position: fixed; left: 50%; top: calc(var(--line) / 2); transform: translate(-50%, -50%);
+      width: 64px; height: 64px; border: 1px solid rgba(255, 255, 255, .7); border-radius: 50%;
+      display: grid; place-items: center;
+    }
+    .play[hidden] { display: none; }
+    .play svg { width: 20px; height: 20px; margin-left: 3px; fill: #fff; }
 
     .shade {
       position: fixed; inset: 0 0 auto; height: 140px; pointer-events: none;
@@ -73,8 +78,8 @@
       background: rgba(255, 255, 255, .62);
       box-shadow: 0 0 6px rgba(255, 255, 255, .12);
     }
-    .saved { font-size: clamp(15px, 1.3vw, 19px); color: var(--dim); }
-    .contact { font-size: clamp(13px, 1vw, 15px); color: var(--faint); }
+    .saved { font-size: clamp(15px, 1.3vw, 19px); color: var(--dim); text-wrap: balance; }
+    .contact { font-size: clamp(13px, 1vw, 15px); color: var(--faint); text-wrap: balance; }
     .contact a { color: var(--dim); }
 
     /* The count's digits roll when they change. Screen readers get the number as plain text instead. */
@@ -90,15 +95,17 @@
     @media (prefers-reduced-motion: reduce) {
       .num i.out { display: none; }
       .num i.in { animation: none; }
-      .curtain { transition: none; }
     }
   </style>
 </head>
 <body>
-  <div class="film" id="film">
-    <div id="player"></div>
-    <div class="curtain on"></div>
+  <div class="film">
+    <video id="video" src="kablo.mp4" autoplay muted loop playsinline preload="auto"
+      disablepictureinpicture disableremoteplayback aria-hidden="true"></video>
   </div>
+  <button class="play" id="play" aria-label="Play the film" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15L20 12z"/></svg>
+  </button>
   <div class="shade"></div>
 
   <a class="logo" href="/"><img src="logo.svg" alt="Kablo"></a>
@@ -156,82 +163,29 @@
     }
     everyBottle();
 
-    /* --- The film plays muted on its own, all the way through, then again. Whenever it starts or jumps back to
-       the beginning, YouTube lays its title and play buttons over it for about four seconds, so a black cover
-       hides them. The jump back comes just after the end card has faded to black, so the cover reads as a
-       pause between showings. --- */
-    const VIDEO = '-1fuLRMWKOY';
-    const LOOP_AT = 42.5;    // seconds in; the film is black from here to its end at 44.5
-    const COVER_MS = 4000;   // YouTube's title and buttons are gone about 3.9s after a start or a jump
-    const film = document.getElementById('film');
-    const curtain = film.querySelector('.curtain');
-    let player, readyAt = 0, playing = false, restarting = false, jumping = false, coverUntil = Infinity;
-
-    // Puts the cover up at once, with no fade. Only done while the film is already black, so it can't be seen.
-    function coverNow() {
-      curtain.style.transition = 'none';
-      curtain.classList.add('on');
-      curtain.offsetWidth;
-      curtain.style.transition = '';
-    }
-
-    window.onYouTubeIframeAPIReady = () => {
-      player = new YT.Player('player', {
-        videoId: VIDEO,
-        playerVars: {
-          autoplay: 1, mute: 1, loop: 1, playlist: VIDEO, controls: 0, disablekb: 1, fs: 0,
-          iv_load_policy: 3, modestbranding: 1, playsinline: 1, rel: 0, origin: location.origin,
-        },
-        events: {
-          onReady: e => { readyAt = performance.now(); e.target.mute(); e.target.playVideo(); },
-          onStateChange: e => {
-            // If the jump back was missed (a tab left in the background), YouTube reloads the film and plays it
-            // again itself, and puts its title and buttons up again. Cover from the moment it ends or reloads.
-            if (playing && (e.data === YT.PlayerState.ENDED || e.data === YT.PlayerState.UNSTARTED)) {
-              restarting = true;
-              coverNow();
-              coverUntil = Infinity;
-              return;
-            }
-            if (e.data !== YT.PlayerState.PLAYING) return;
-            if (!playing || restarting) coverUntil = performance.now() + COVER_MS;
-            playing = true;
-            restarting = false;
-            film.classList.remove('tap');
-          },
-        },
-      });
-    };
-    const api = document.createElement('script');
-    api.src = 'https://www.youtube.com/iframe_api';
-    document.head.append(api);
-
-    setInterval(() => {
-      if (!player?.getCurrentTime) return;
-      // Some phones won't start video on their own, an iPhone in Low Power Mode for one.
-      // After a few seconds, show YouTube's play button and let a tap through to it.
-      if (!playing) {
-        if (readyAt && performance.now() - readyAt > 4000) film.classList.add('tap');
-        return;
-      }
-      const t = player.getCurrentTime();
-      if (t >= LOOP_AT && !jumping) {
-        jumping = true;
-        coverNow();
-        coverUntil = performance.now() + COVER_MS;
-        setTimeout(() => player.seekTo(0, true), 50);
-      } else if (t < LOOP_AT - 1) {
-        jumping = false;
-      }
-      curtain.classList.toggle('on', performance.now() < coverUntil);
-    }, 100);
-
+    /* --- The film plays from a file on this site, so it starts at once, intro and all, with nothing laid over it.
+       It starts muted, as browsers require of video that plays on its own; the sound button turns sound on. --- */
+    const LOOP_AT = 42.5; // seconds in; the film is black from here to its end, so it starts over here
+    const video = document.getElementById('video');
+    const play = document.getElementById('play');
     const sound = document.getElementById('sound');
+
+    // Some phones won't start video on their own, an iPhone in Low Power Mode for one. Then a tap on the button starts it.
+    function start() {
+      video.play().then(() => { play.hidden = true; }, () => { play.hidden = false; });
+    }
+    start();
+    play.addEventListener('click', start);
+
+    video.addEventListener('timeupdate', () => {
+      if (video.currentTime >= LOOP_AT) video.currentTime = 0;
+    });
+
     sound.addEventListener('click', () => {
       const on = sound.getAttribute('aria-pressed') !== 'true';
       sound.setAttribute('aria-pressed', on);
-      if (!player?.unMute) return;
-      if (on) { player.unMute(); player.setVolume(100); } else player.mute();
+      video.muted = !on;
+      if (on) start();
     });
 
     /* --- Puts the line at 70% of the screen (63% on a phone), scales the film to fill the space above it,
