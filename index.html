@@ -201,7 +201,7 @@
     });
 
     /* --- The film's light falls into the water. On every new frame of the film, the strip just above the line is read,
-       64 columns wide. The light in the water glides toward it like a spring that settles without bouncing, so it blends
+       64 columns wide, and turned down if it's brighter overall than the waterfall shot. The light in the water glides toward it like a spring that settles without bouncing, so it blends
        from one shot into the next over two or three seconds. The page stretches the canvas to the bottom and blurs it. --- */
     const spill = document.getElementById('spill');
     const spillCtx = spill.getContext('2d');
@@ -210,6 +210,7 @@
     reading.width = 64;
     reading.height = 1;
     const readingCtx = reading.getContext('2d');
+    const LEVEL = 70; // the waterfall shot's average brightness just above the line (of 255); no shot casts more light than this
     const target = new Float32Array(64 * 3); // the film's light right now
     const shown = new Float32Array(64 * 3);  // the light in the water, catching up
     const speed = new Float32Array(64 * 3);
@@ -224,7 +225,10 @@
       const left = Math.max(0, -film.left / film.width), right = Math.min(1, (innerWidth - film.left) / film.width);
       readingCtx.drawImage(video, vw * left, vh * Math.max(0, at - .07), vw * (right - left), vh * .07, 0, 0, 64, 1);
       const px = readingCtx.getImageData(0, 0, 64, 1).data;
-      for (let c = 0; c < 64; c++) for (let ch = 0; ch < 3; ch++) target[c * 3 + ch] = px[c * 4 + ch];
+      let sum = 0;
+      for (let c = 0; c < 64; c++) sum += px[c * 4] * .3 + px[c * 4 + 1] * .59 + px[c * 4 + 2] * .11;
+      const gain = Math.min(1, LEVEL / Math.max(1, sum / 64)); // only ever turns light down, so darker shots stay as they are
+      for (let c = 0; c < 64; c++) for (let ch = 0; ch < 3; ch++) target[c * 3 + ch] = px[c * 4 + ch] * gain;
       hasReading = true;
     }
 
